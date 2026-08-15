@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Ledger & Co. — Império Empresarial</title>
+<meta name="description" content="Jogo de gestão empresarial: construa fábricas, domine o mercado e negocie com outros empresários.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#12161f">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ledger & Co.">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; padding:0; background:#12161f; color:#e8e6df; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; overscroll-behavior-y: none; }
+  .ledger-font { font-family: Georgia, 'Times New Roman', serif; }
+  .mono { font-family: 'Courier New', monospace; }
+  button { font-family: inherit; cursor: pointer; border: none; }
+  input { font-family: inherit; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #3a3f4d; border-radius: 4px; }
+  .row { display:flex; align-items:center; }
+  .btn { border-radius:6px; padding:8px 14px; font-size:13px; font-weight:600; transition: background .15s; }
+  .btn-gold { background:#c9a227; color:#12161f; }
+  .btn-gold:active { background:#dab73a; }
+  .btn-ghost { background:#1e2430; color:#e8e6df; border:1px solid #3a3f4d; }
+  .btn-ghost:disabled { opacity:.3; }
+  .btn-danger { background:#3a2020; color:#e08a80; border:1px solid #6b3530; }
+  .panel { background:#161b26; border:1px solid #2a2f3a; border-radius:10px; padding:16px; }
+  .tab-btn { padding:6px 12px; border-radius:6px; font-size:12px; background:#1e2430; color:#9a9689; }
+  .tab-btn.active { background:#c9a227; color:#12161f; font-weight:600; }
+  .lot { aspect-ratio:1/1; border-radius:8px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:4px; text-align:center; }
+  .lot-empty { border:1.5px dashed #3a3f4d; background:transparent; color:#4a4f5a; }
+  .lot-empty:active { border-color:#c9a227; color:#c9a227; }
+  .lot-filled { background:linear-gradient(#1e2430,#181d27); border:1px solid #3a3f4d; }
+  .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.65); display:flex; align-items:center; justify-content:center; z-index:50; padding:16px; }
+  .modal-box { background:#161b26; border:1px solid #2a2f3a; border-radius:10px; max-width:420px; width:100%; padding:20px; max-height:85vh; overflow-y:auto; }
+  .market-row { background:#1e2430; border:1px solid #2a2f3a; border-radius:6px; padding:10px; margin-bottom:8px; }
+  .grid4 { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .hud { display:flex; flex-wrap:wrap; gap:14px; font-size:13px; }
+  .qty-btn { width:20px; height:20px; display:flex; align-items:center; justify-content:center; background:#12161f; border-radius:4px; font-size:12px; color:#e8e6df; }
+  .name-input { width:100%; padding:12px 14px; border-radius:8px; background:#1e2430; border:1px solid #3a3f4d; color:#e8e6df; font-size:16px; margin-bottom:14px; }
+  .name-input:focus { outline:none; border-color:#c9a227; }
+  .icon-btn { width:34px; height:34px; border-radius:8px; background:#1e2430; border:1px solid #3a3f4d; display:flex; align-items:center; justify-content:center; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script>
+// ================= CONFIG =================
+const SAVE_KEY = "ledgerco_save_v1";
+
+const RESOURCES = {
+  madeira: { label: "Madeira", base: 10, icon: "madeira" },
+  metal: { label: "Metal", base: 26, icon: "metal" },
+  tecido: { label: "Tecido", base: 8, icon: "tecido" },
+  graos: { label: "Grãos", base: 14, icon: "graos" },
+  petroleo: { label: "Petróleo", base: 34, icon: "petroleo" },
+};
+const PRODUCTS = {
+  moveis: { label: "Móveis", base: 62, from: "madeira", icon: "moveis" },
+  eletronicos: { label: "Eletrônicos", base: 128, from: "metal", icon: "eletronicos" },
+  roupas: { label: "Roupas", base: 34, from: "tecido", icon: "roupas" },
+  alimentos: { label: "Alimentos", base: 48, from: "graos", icon: "alimentos" },
+  combustivel: { label: "Combustível", base: 96, from: "petroleo", icon: "combustivel" },
+};
+const BUILDING_TYPES = {
+  fabMoveis: { label: "Fábrica de Móveis", art: "fabMoveis", cost: 15000, maint: 260, produces: "moveis", rate: 22, cost_per_unit: 6 },
+  fabEletro: { label: "Fábrica de Eletrônicos", art: "fabEletro", cost: 26000, maint: 420, produces: "eletronicos", rate: 16, cost_per_unit: 14 },
+  fabRoupas: { label: "Fábrica de Roupas", art: "fabRoupas", cost: 11000, maint: 190, produces: "roupas", rate: 26, cost_per_unit: 4 },
+  fabAlimentos: { label: "Fábrica de Alimentos", art: "fabAlimentos", cost: 13000, maint: 220, produces: "alimentos", rate: 24, cost_per_unit: 5 },
+  refinaria: { label: "Refinaria de Combustível", art: "refinaria", cost: 32000, maint: 480, produces: "combustivel", rate: 14, cost_per_unit: 18 },
+  armazem: { label: "Armazém", art: "armazem", cost: 8000, maint: 90, capacity: 300 },
+  loja: { label: "Loja", art: "loja", cost: 10500, maint: 150, sellBonus: 0.08 },
+};
+const NPCS = [
+  { id: "vasconcelos", name: "R. Vasconcelos", firm: "Vasconcelos Comércio", color: "#c9a227", skin: "#c99a6a", hair: "#3a2f26" },
+  { id: "helena", name: "Helena Prado", firm: "Prado Distribuidora", color: "#5aa9a3", skin: "#e0b48c", hair: "#2a2018" },
+  { id: "tarcisio", name: "Tarcísio Nunes", firm: "Nunes Holdings", color: "#b0554a", skin: "#8a5a3a", hair: "#1a1512" },
+];
+const LOT_COUNT = 16;
+const LOT_COLS = 4;
+const START_CASH = 50000;
+
+const fmt = n => n.toLocaleString("pt-BR", { maximumFractionDigits: 0 });
+const fmtMoney = n => `R$ ${fmt(n)}`;
+const clampPrice = (p, base) => Math.max(base * 0.35, Math.min(base * 2.6, p));
+const defOf = k => RESOURCES[k] || PRODUCTS[k];
+
+function freshMarket() {
+  const m = {};
+  Object.entries(RESOURCES).forEach(([k, v]) => m[k] = { price: v.base, hist: [v.base] });
+  Object.entries(PRODUCTS).forEach(([k, v]) => m[k] = { price: v.base, hist: [v.base] });
+  return m;
+}
+function freshState(companyName) {
+  return {
+    companyName: companyName || "Minha Empresa",
+    cash: START_CASH,
+    week: 1,
+    buildings: [],
+    inventory: { madeira: 40, metal: 20, tecido: 30, graos: 25, petroleo: 10, moveis: 0, eletronicos: 0, roupas: 0, alimentos: 0, combustivel: 0 },
+    market: freshMarket(),
+    relations: { vasconcelos: 0, helena: 0, tarcisio: 0 },
+    loan: 0,
+    ventures: [],
+    log: [{ week: 1, text: `${companyName || "Minha Empresa"} é fundada com R$ 50.000 em caixa. A cidade aguarda.` }],
+    netHist: [{ week: 1, valor: START_CASH }],
+    deal: null,
+    buildPicker: null,
+    tab: "mercado",
+    tradeQty: {},
+    nextId: 1,
+    showMenu: false,
+    confirmBankruptcy: false,
+  };
+}
+
+// ================= STATE / PERSISTENCE =================
+let state = null;
+
+function saveGame() {
+  try {
+    const toSave = { ...state, deal: null, buildPicker: null, showMenu: false, confirmBankruptcy: false };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(toSave));
+  } catch (e) {}
+}
+function loadGame() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch (e) { return null; }
+}
+function deleteSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }
+
+function pushLog(text) { state.log.unshift({ week: state.week, text }); state.log = state.log.slice(0, 60); }
+function tradeAmount(key) { return state.tradeQty[key] ?? 50; }
+function computed() {
+  const capacity = 300 + state.buildings.filter(b => b.type === "armazem").length * BUILDING_TYPES.armazem.capacity;
+  const invTotal = Object.values(state.inventory).reduce((a, b) => a + b, 0);
+  const hasLoja = state.buildings.some(b => b.type === "loja");
+  const buildingValue = state.buildings.reduce((s, b) => s + BUILDING_TYPES[b.type].cost * 0.6, 0);
+  const invValue = Object.entries(state.inventory).reduce((s, [k, q]) => s + q * state.market[k].price, 0);
+  const netWorth = state.cash + invValue + buildingValue - state.loan;
+  return { capacity, invTotal, hasLoja, buildingValue, invValue, netWorth };
+}
+
+// ================= ACTIONS =================
+function startNewCompany() {
+  const input = document.getElementById("companyNameInput");
+  const name = (input && input.value.trim()) || "Minha Empresa";
+  state = freshState(name);
+  saveGame();
+  render();
+}
+function openMenu() { state.showMenu = true; render(); }
+function closeMenu() { state.showMenu = false; state.confirmBankruptcy = false; render(); }
+function askBankruptcy() { state.confirmBankruptcy = true; render(); }
+function confirmBankruptcy() {
+  deleteSave();
+  state = null;
+  render();
+}
+
+function buyLot(lot, type) {
+  const cost = BUILDING_TYPES[type].cost;
+  if (state.cash < cost) return;
+  state.cash -= cost;
+  state.buildings.push({ id: state.nextId++, lot, type });
+  pushLog(`Construção concluída: ${BUILDING_TYPES[type].label} (Lote ${lot + 1}), custo ${fmtMoney(cost)}.`);
+  state.buildPicker = null;
+  saveGame();
+  render();
+}
+function setTrade(key, v) { state.tradeQty[key] = Math.max(10, v); render(); }
+
+function doBuy(key) {
+  const c = computed();
+  const qty = tradeAmount(key);
+  const price = state.market[key].price;
+  const cost = qty * price;
+  if (state.cash < cost) { pushLog(`Caixa insuficiente para comprar ${qty} un. de ${defOf(key).label}.`); render(); return; }
+  if (c.invTotal + qty > c.capacity) { pushLog(`Armazém sem capacidade para ${qty} un. Construa um Armazém.`); render(); return; }
+  state.cash -= cost;
+  state.inventory[key] += qty;
+  const np = clampPrice(state.market[key].price * (1 + qty / 2200), defOf(key).base);
+  state.market[key] = { price: np, hist: [...state.market[key].hist, np].slice(-30) };
+  pushLog(`Compra: ${qty} un. de ${defOf(key).label} por ${fmtMoney(cost)}.`);
+  saveGame();
+  render();
+}
+function doSell(key) {
+  const c = computed();
+  const qty = Math.min(tradeAmount(key), state.inventory[key]);
+  if (qty <= 0) { pushLog(`Sem estoque de ${defOf(key).label} para vender.`); render(); return; }
+  const bonus = c.hasLoja && PRODUCTS[key] ? (1 + BUILDING_TYPES.loja.sellBonus) : 1;
+  const price = state.market[key].price * bonus;
+  const revenue = qty * price;
+  state.cash += revenue;
+  state.inventory[key] -= qty;
+  const np = clampPrice(state.market[key].price * (1 - qty / 2600), defOf(key).base);
+  state.market[key] = { price: np, hist: [...state.market[key].hist, np].slice(-30) };
+  pushLog(`Venda: ${qty} un. de ${defOf(key).label} por ${fmtMoney(revenue)}.`);
+  saveGame();
+  render();
+}
+function takeLoan(amount) { state.cash += amount; state.loan += amount; pushLog(`Empréstimo captado junto ao banco: ${fmtMoney(amount)} (juros de 2%/semana).`); saveGame(); render(); }
+function payLoan(amount) { const pay = Math.min(amount, state.loan, state.cash); state.cash -= pay; state.loan -= pay; pushLog(`Pagamento de empréstimo: ${fmtMoney(pay)}.`); saveGame(); render(); }
+
+function resolveDeal(choice) {
+  const deal = state.deal;
+  if (!deal) return;
+  const npc = NPCS.find(n => n.id === deal.npcId);
+  const bump = v => state.relations[deal.npcId] += v;
+  const c = computed();
+
+  if (choice === "recusar") { bump(-1); pushLog(`Você recusou a proposta de ${npc.name}.`); state.deal = null; saveGame(); render(); return; }
+
+  const counter = choice === "contrapropor";
+  const successChance = 0.4 + state.relations[deal.npcId] * 0.06;
+  const success = !counter || Math.random() < Math.min(0.85, Math.max(0.15, successChance));
+
+  if (deal.kind === "supply") {
+    const mult = counter ? (success ? deal.priceMult * 0.85 : deal.priceMult * 1.1) : deal.priceMult;
+    const price = state.market[deal.resource].price * mult;
+    const cost = deal.qty * price;
+    if (state.cash < cost) { pushLog(`Caixa insuficiente para fechar com ${npc.name}.`); state.deal = null; saveGame(); render(); return; }
+    if (c.invTotal + deal.qty > c.capacity) { pushLog(`Sem espaço no armazém para o lote de ${npc.name}.`); state.deal = null; saveGame(); render(); return; }
+    state.cash -= cost;
+    state.inventory[deal.resource] += deal.qty;
+    bump(counter ? (success ? 2 : -1) : 1);
+    pushLog(`Fechado com ${npc.name}: ${deal.qty} un. de ${RESOURCES[deal.resource].label} por ${fmtMoney(cost)}${counter ? (success ? " (contraproposta aceita)" : " (contraproposta piorou o preço)") : ""}.`);
+  } else if (deal.kind === "bulk_buy") {
+    const have = state.inventory[deal.product];
+    const qty = Math.min(deal.qty, have);
+    if (qty <= 0) { pushLog(`Você não tem ${PRODUCTS[deal.product].label} em estoque para atender ${npc.name}.`); state.deal = null; saveGame(); render(); return; }
+    const mult = counter ? (success ? deal.priceMult * 1.12 : deal.priceMult * 0.9) : deal.priceMult;
+    const price = state.market[deal.product].price * mult;
+    const revenue = qty * price;
+    state.cash += revenue;
+    state.inventory[deal.product] -= qty;
+    bump(counter ? (success ? 2 : -1) : 1);
+    pushLog(`Contrato com ${npc.name}: ${qty} un. de ${PRODUCTS[deal.product].label} vendidas por ${fmtMoney(revenue)}${qty < deal.qty ? " (estoque parcial)" : ""}.`);
+  } else if (deal.kind === "venture") {
+    if (state.cash < deal.amount) { pushLog(`Caixa insuficiente para a sociedade com ${npc.name}.`); state.deal = null; saveGame(); render(); return; }
+    state.cash -= deal.amount;
+    state.ventures.push({ npcId: deal.npcId, amount: deal.amount, returnMult: deal.returnMult, dueWeek: state.week + deal.weeks });
+    bump(1);
+    pushLog(`Sociedade fechada com ${npc.name}: investidos ${fmtMoney(deal.amount)}, retorno esperado em ${deal.weeks} semanas.`);
+  } else if (deal.kind === "price_war") {
+    bump(choice === "ignorar" ? 0 : -1);
+    const np = clampPrice(state.market[deal.product].price * 0.85, PRODUCTS[deal.product].base);
+    state.market[deal.product] = { price: np, hist: [...state.market[deal.product].hist, np].slice(-30) };
+    pushLog(`${npc.name} derrubou o preço de ${PRODUCTS[deal.product].label} no mercado.`);
+  }
+  state.deal = null;
+  saveGame();
+  render();
+}
+
+function genDeal(npc, week) {
+  const templates = [
+    () => {
+      const res = Object.keys(RESOURCES)[Math.floor(Math.random() * 3)];
+      const qty = 80 + Math.floor(Math.random() * 160);
+      const discount = 0.65 + Math.random() * 0.15;
+      return { kind: "supply", title: "Lote de matéria-prima", desc: `${npc.name} tem excesso de estoque e oferece ${qty} un. de ${RESOURCES[res].label} com desconto, pagamento à vista.`, resource: res, qty, priceMult: discount };
+    },
+    () => {
+      const prod = Object.keys(PRODUCTS)[Math.floor(Math.random() * 3)];
+      const qty = 60 + Math.floor(Math.random() * 120);
+      const premium = 1.05 + Math.random() * 0.2;
+      return { kind: "bulk_buy", title: "Compra corporativa", desc: `${npc.name} quer fechar um contrato para ${qty} un. de ${PRODUCTS[prod].label}, pagando acima do mercado — mas exige entrega imediata do estoque.`, product: prod, qty, priceMult: premium };
+    },
+    () => {
+      const amount = 6000 + Math.floor(Math.random() * 14000);
+      const weeks = 3 + Math.floor(Math.random() * 3);
+      const returnMult = 1.35 + Math.random() * 0.3;
+      return { kind: "venture", title: "Sociedade temporária", desc: `${npc.name} propõe investir ${fmtMoney(amount)} juntos em uma operação de curto prazo. Em ${weeks} semanas, o retorno estimado é de ${fmtMoney(amount * returnMult)} — se o mercado cooperar.`, amount, weeks, returnMult };
+    },
+    () => {
+      const prod = Object.keys(PRODUCTS)[Math.floor(Math.random() * 3)];
+      return { kind: "price_war", title: "Guerra de preços", desc: `${npc.name} está derrubando o preço de ${PRODUCTS[prod].label} no mercado para ganhar espaço. Isso pressiona sua margem nas próximas semanas.`, product: prod };
+    },
+  ];
+  return { ...templates[Math.floor(Math.random() * templates.length)](), npcId: npc.id, week };
+}
+
+function advanceWeek() {
+  const c = computed();
+  let events = [];
+
+  state.buildings.forEach(b => {
+    const def = BUILDING_TYPES[b.type];
+    if (!def.produces) return;
+    const raw = PRODUCTS[def.produces].from;
+    const available = state.inventory[raw];
+    const produceQty = Math.min(def.rate, available);
+    if (produceQty <= 0) return;
+    const spaceLeft = c.capacity - Object.values(state.inventory).reduce((a, b2) => a + b2, 0);
+    const finalQty = Math.max(0, Math.min(produceQty, spaceLeft));
+    if (finalQty <= 0) return;
+    state.inventory[raw] -= finalQty;
+    state.inventory[def.produces] += finalQty;
+    state.cash -= finalQty * def.cost_per_unit;
+  });
+
+  const maint = state.buildings.reduce((s, b) => s + BUILDING_TYPES[b.type].maint, 0);
+  state.cash -= maint;
+  if (maint > 0) events.push(`Manutenção semanal das instalações: ${fmtMoney(maint)}.`);
+
+  if (state.loan > 0) { const interest = Math.round(state.loan * 0.02); state.loan += interest; events.push(`Juros do empréstimo: ${fmtMoney(interest)}.`); }
+
+  const maturing = state.ventures.filter(v => v.dueWeek <= state.week + 1);
+  if (maturing.length) {
+    maturing.forEach(v => {
+      const npc = NPCS.find(n => n.id === v.npcId);
+      const outcome = Math.random();
+      let ret;
+      if (outcome < 0.15) { ret = v.amount * 0.5; events.push(`A sociedade com ${npc.name} teve desempenho fraco: retorno de apenas ${fmtMoney(ret)}.`); }
+      else { ret = v.amount * v.returnMult; events.push(`Sociedade com ${npc.name} maturou: retorno de ${fmtMoney(ret)}.`); }
+      state.cash += ret;
+    });
+    state.ventures = state.ventures.filter(x => x.dueWeek > state.week + 1);
+  }
+
+  Object.entries(state.market).forEach(([k, v]) => {
+    const base = defOf(k).base;
+    const drift = (Math.random() - 0.5) * 0.08;
+    const shock = Math.random() < 0.08 ? (Math.random() - 0.5) * 0.3 : 0;
+    const np = clampPrice(v.price * (1 + drift + shock), base);
+    state.market[k] = { price: np, hist: [...v.hist, np].slice(-30) };
+  });
+
+  events.forEach(e => pushLog(e));
+  state.week += 1;
+
+  if (Math.random() < 0.4) {
+    const npc = NPCS[Math.floor(Math.random() * NPCS.length)];
+    setTimeout(() => { if (!state) return; state.deal = genDeal(npc, state.week); render(); }, 150);
+  }
+
+  const c2 = computed();
+  state.netHist.push({ week: state.week, valor: Math.round(state.cash + c2.invValue + c2.buildingValue - state.loan) });
+  state.netHist = state.netHist.slice(-40);
+  saveGame();
+  render();
+}
+
+// ================= VISUAL ART (SVG) =================
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = Math.min(255, Math.max(0, (n >> 16) + amt));
+  let g = Math.min(255, Math.max(0, ((n >> 8) & 255) + amt));
+  let b = Math.min(255, Math.max(0, (n & 255) + amt));
+  return `#${(1 << 24 | r << 16 | g << 8 | b).toString(16).slice(1)}`;
+}
+
+function buildingArtInner(type) {
+  switch (type) {
+    case "fabMoveis": return `
+      <polygon points="6,44 32,58 58,44 58,26 32,12 6,26" fill="#6b4526"/>
+      <polygon points="6,26 32,12 58,26 32,40" fill="#9a6b3f"/>
+      <polygon points="6,26 32,40 32,58 6,44" fill="#5a3a1e"/>
+      <polygon points="58,26 32,40 32,58 58,44" fill="#7a5230"/>
+      <rect x="26" y="42" width="10" height="14" fill="#3a2614"/>
+      <rect x="14" y="30" width="7" height="7" fill="#c9a227" opacity="0.75"/>
+      <rect x="43" y="30" width="7" height="7" fill="#c9a227" opacity="0.75"/>
+      <rect x="28" y="9" width="4" height="10" fill="#8a8676"/>`;
+    case "fabEletro": return `
+      <polygon points="6,44 32,58 58,44 58,22 32,8 6,22" fill="#232a38"/>
+      <polygon points="6,22 32,8 58,22 32,36" fill="#4a5568"/>
+      <polygon points="6,22 32,36 32,58 6,44" fill="#1c222e"/>
+      <polygon points="58,22 32,36 32,58 58,44" fill="#2e3646"/>
+      <polygon points="6,22 32,36 58,22 32,10" fill="#5a9ac9" opacity="0.5"/>
+      <circle cx="20" cy="40" r="2.6" fill="#5aa9a3"/>
+      <circle cx="32" cy="45" r="2.6" fill="#c9a227"/>
+      <circle cx="44" cy="40" r="2.6" fill="#5aa9a3"/>
+      <rect x="46" y="6" width="3" height="14" fill="#8a8676"/>`;
+    case "fabRoupas": return `
+      <polygon points="6,44 32,58 58,44 58,24 32,10 6,24" fill="#5e2f3a"/>
+      <polygon points="6,24 32,10 58,24 32,38" fill="#a85e70"/>
+      <polygon points="6,24 32,38 32,58 6,44" fill="#4a2530"/>
+      <polygon points="58,24 32,38 32,58 58,44" fill="#8a4a5a"/>
+      <path d="M24 40 l8 -4 8 4 v5 l-3.5 -1.5 v11 h-9 v-11 l-3.5 1.5 z" fill="#e8e6df" opacity="0.9"/>`;
+    case "armazem": return `
+      <polygon points="6,46 32,58 58,46 58,28 32,16 6,28" fill="#33373f"/>
+      <polygon points="6,28 32,16 58,28 32,40" fill="#5a5f6a"/>
+      <polygon points="6,28 32,40 32,58 6,46" fill="#2a2e35"/>
+      <polygon points="58,28 32,40 32,58 58,46" fill="#40454e"/>
+      <rect x="23" y="38" width="18" height="18" fill="#1c1f26"/>
+      <rect x="26" y="42" width="5" height="5" fill="#c9a227"/>
+      <rect x="34" y="42" width="5" height="5" fill="#c9a227"/>`;
+    case "loja": return `
+      <polygon points="6,46 32,58 58,46 58,30 32,20 6,30" fill="#cfcabd"/>
+      <polygon points="4,30 32,18 60,30 56,36 32,26 8,36" fill="#b0554a"/>
+      <polygon points="6,30 32,42 32,58 6,46" fill="#a8a396"/>
+      <polygon points="58,30 32,42 32,58 58,46" fill="#e8e6df"/>
+      <rect x="24" y="42" width="16" height="16" fill="#5a3a1e"/>
+      <circle cx="36" cy="50" r="1.4" fill="#c9a227"/>`;
+    case "fabAlimentos": return `
+      <polygon points="6,44 32,58 58,44 58,26 32,12 6,26" fill="#8a6a2a"/>
+      <polygon points="6,26 32,12 58,26 32,40" fill="#c9a227"/>
+      <polygon points="6,26 32,40 32,58 6,44" fill="#5e4a1c"/>
+      <polygon points="58,26 32,40 32,58 58,44" fill="#a68430"/>
+      <rect x="27" y="6" width="10" height="16" rx="5" fill="#d9c88a"/>
+      <circle cx="32" cy="34" r="4" fill="#e8d9a0"/>`;
+    case "refinaria": return `
+      <polygon points="6,44 32,58 58,44 58,26 32,12 6,26" fill="#3a3f4d"/>
+      <polygon points="6,26 32,12 58,26 32,40" fill="#5a5f6e"/>
+      <polygon points="6,26 32,40 32,58 6,44" fill="#262a34"/>
+      <polygon points="58,26 32,40 32,58 58,44" fill="#454a58"/>
+      <circle cx="20" cy="10" r="5" fill="#7a4a3a"/>
+      <rect x="18" y="4" width="4" height="8" fill="#8a8676"/>
+      <circle cx="44" cy="6" r="4" fill="#7a4a3a"/>
+      <rect x="42" y="0" width="4" height="8" fill="#8a8676"/>`;
+    default: return "";
+  }
+}
+function buildingArt(type, size) {
+  const s = size || 54;
+  return `<svg width="${s}" height="${s}" viewBox="0 0 64 64">${buildingArtInner(type)}</svg>`;
+}
+
+function resourceArt(icon, size) {
+  const s = size || 20;
+  switch (icon) {
+    case "madeira": return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">
+      <rect x="2" y="14" width="20" height="6" rx="2" fill="#6b4526"/><circle cx="4" cy="17" r="3" fill="#c9a878"/><circle cx="4" cy="17" r="1.4" fill="#8a6339"/><circle cx="20" cy="17" r="3" fill="#c9a878"/><circle cx="20" cy="17" r="1.4" fill="#8a6339"/>
+      <rect x="2" y="7" width="20" height="6" rx="2" fill="#8a6339"/><circle cx="4" cy="10" r="3" fill="#dab88a"/><circle cx="4" cy="10" r="1.4" fill="#9a743f"/><circle cx="20" cy="10" r="3" fill="#dab88a"/><circle cx="20" cy="10" r="1.4" fill="#9a743f"/>
+    </svg>`;
+    case "metal": return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">
+      <rect x="4" y="14" width="16" height="6" rx="1" fill="#7a8290"/><rect x="4" y="14" width="16" height="2" fill="#b8c0cc"/>
+      <circle cx="12" cy="8" r="6" fill="#9aa0ab"/><circle cx="12" cy="8" r="6" fill="none" stroke="#5a5f6a" stroke-width="1"/><circle cx="12" cy="8" r="2.2" fill="#5a5f6a"/>
+    </svg>`;
+    case "tecido": return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9" fill="#c98aa0"/><circle cx="12" cy="12" r="9" fill="none" stroke="#8a4a5a" stroke-width="1"/>
+      <path d="M4 12 A8 8 0 0 1 20 12" fill="none" stroke="#e8b9c8" stroke-width="1.4"/>
+      <circle cx="12" cy="12" r="3" fill="#8a4a5a"/>
+    </svg>`;
+    case "moveis": return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">
+      <rect x="4" y="9" width="16" height="7" rx="2" fill="#9a6b3f"/><rect x="4" y="9" width="16" height="2.5" rx="1" fill="#c9a878"/>
+      <rect x="4" y="16" width="3" height="5" fill="#5a3a1e"/><rect x="17" y="16" width="3" height="5" fill="#5a3a1e"/>
+      <rect x="3" y="6" width="3" height="6" rx="1.5" fill="#7a5230"/><rect x="18" y="6" width="3" height="6" rx="1.5" fill="#7a5230"/>
+    </svg>`;
+    case "eletronicos": return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">
+      <rect x="3" y="5" width="18" height="12" rx="1.5" fill="#232a38"/><rect x="5" y="7" width="14" height="8" fill="#5a9ac9"/>
+      <rect x="6" y="8.5" width="6" height="1.4" fill="#a9d4ee"/><rect x="6" y="11" width="9" height="1.2" fill="#7fb8dd"/>
+      <rect x="9" y="18" width="6" height="2" fill="#4a5568"/>
+    </svg>`;
+    case "roupas": return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">
+      <path d="M8 3 L12 6.5 L16 3 L21 7.5 L17.5 11 L17 10.6 V21 H7 V10.6 L6.5 11 L3 7.5 Z" fill="#a85e70"/>
+      <path d="M8 3 L12 6.5 L16 3" fill="none" stroke="#7d3a4a" stroke-width="1"/>
+      <circle cx="12" cy="13" r="1" fill="#7d3a4a"/><circle cx="12" cy="17" r="1" fill="#7d3a4a"/>
+    </svg>`;
+    case "graos": return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">
+      <path d="M12 2 C12 2 9 6 9 10 C9 13 10.5 15 12 15 C13.5 15 15 13 15 10 C15 6 12 2 12 2 Z" fill="#d9b84a"/>
+      <line x1="12" y1="15" x2="12" y2="22" stroke="#8a6339" stroke-width="1.6"/>
+      <ellipse cx="9.5" cy="8" rx="1.6" ry="2.4" fill="#e8cf7a" transform="rotate(-20 9.5 8)"/>
+      <ellipse cx="14.5" cy="8" rx="1.6" ry="2.4" fill="#e8cf7a" transform="rotate(20 14.5 8)"/>
+    </svg>`;
+    case "petroleo": return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">
+      <rect x="6" y="7" width="12" height="14" rx="1.5" fill="#2a2e35"/>
+      <rect x="6" y="7" width="12" height="3" fill="#454a58"/>
+      <path d="M12 2 C14 5 15 7 12 9 C9 7 10 5 12 2 Z" fill="#3a3f4d"/>
+    </svg>`;
+    case "alimentos": return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">
+      <ellipse cx="12" cy="17" rx="9" ry="3" fill="#c9a227" opacity="0.3"/>
+      <circle cx="9" cy="12" r="4.2" fill="#c9564a"/>
+      <circle cx="15" cy="13" r="3.4" fill="#d9a03a"/>
+      <path d="M8 8 q1 -2 2 0" fill="none" stroke="#4a7a3a" stroke-width="1.4"/>
+    </svg>`;
+    case "combustivel": return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">
+      <path d="M7 3 h7 v4 l2 2 v12 a1 1 0 0 1 -1 1 h-9 a1 1 0 0 1 -1 -1 V4 a1 1 0 0 1 1 -1 Z" fill="#4a6a5e"/>
+      <rect x="9" y="8" width="5" height="6" fill="#8ac9b0"/>
+      <path d="M15 8 q3 2 1 5" fill="none" stroke="#e08a3a" stroke-width="1.6"/>
+    </svg>`;
+    default: return "";
+  }
+}
+
+// Retratos ilustrados (não fotos reais) dos empresários — bustos estilizados
+function npcPortrait(npc, size) {
+  const s = size || 40;
+  return `<svg width="${s}" height="${s}" viewBox="0 0 64 64">
+    <circle cx="32" cy="32" r="31" fill="${npc.color}" opacity="0.15"/>
+    <circle cx="32" cy="32" r="31" fill="none" stroke="${npc.color}" stroke-width="1.5" opacity="0.5"/>
+    <path d="M10 56 C10 42 54 42 54 56 Z" fill="${shade(npc.color,-40)}"/>
+    <path d="M16 56 C16 45 48 45 48 56 Z" fill="#2d3340"/>
+    <circle cx="32" cy="27" r="14" fill="${npc.skin}"/>
+    <path d="M18 24 Q20 10 32 10 Q44 10 46 24 Q44 16 32 16 Q20 16 18 24 Z" fill="${npc.hair}"/>
+    <circle cx="27" cy="27" r="1.6" fill="#2a2018"/><circle cx="37" cy="27" r="1.6" fill="#2a2018"/>
+    <path d="M27 34 Q32 37 37 34" fill="none" stroke="#7a4a35" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M20 34 L14 24" stroke="${npc.hair}" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+    <path d="M44 34 L50 24" stroke="${npc.hair}" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+    <path d="M32 39 L28 46 L32 44 L36 46 Z" fill="${npc.color}"/>
+  </svg>`;
+}
+
+// Vista isométrica da cidade (substitui o grid quadrado simples)
+function cityIsoSVG() {
+  const tileW = 96, tileH = 48;
+  const originX = 340, originY = 150;
+  const numRows = Math.ceil(LOT_COUNT / LOT_COLS);
+  const screen = (col, row) => ({
+    x: originX + (col - row) * tileW / 2,
+    y: originY + (col + row) * tileH / 2,
+  });
+  const diamond = (x, y, fill, stroke, sw) =>
+    `<polygon points="${x},${y - tileH/2} ${x+tileW/2},${y} ${x},${y+tileH/2} ${x-tileW/2},${y}" fill="${fill}" ${stroke ? `stroke="${stroke}" stroke-width="${sw||1.5}"` : ""}/>`;
+
+  let bg = "";
+  for (let col = -1; col <= LOT_COLS; col++) { const p = screen(col, numRows); bg += diamond(p.x, p.y, "#1e5a72"); }
+  for (let row = -1; row <= numRows; row++) { const p = screen(-1, row); bg += diamond(p.x, p.y, "#2a4a2e"); }
+
+  const lots = [];
+  for (let i = 0; i < LOT_COUNT; i++) {
+    const col = i % LOT_COLS, row = Math.floor(i / LOT_COLS);
+    const p = screen(col, row);
+    lots.push({ i, col, row, x: p.x, y: p.y });
+  }
+  lots.sort((a, b) => (a.col + a.row) - (b.col + b.row));
+
+  let ground = "";
+  lots.forEach(l => { ground += diamond(l.x, l.y, (l.col + l.row) % 2 === 0 ? "#232938" : "#262c3d", "#3a3f4d", 1.5); });
+
+  let content = "";
+  lots.forEach(l => {
+    const b = state.buildings.find(bb => bb.lot === l.i);
+    if (b) {
+      const def = BUILDING_TYPES[b.type];
+      const scale = 1.2;
+      const ox = l.x - 32 * scale, oy = l.y - 58 * scale;
+      content += `<g transform="translate(${ox},${oy}) scale(${scale})" style="cursor:pointer">${buildingArtInner(def.art)}</g>`;
+    } else {
+      content += `<g onclick="openBuildPicker(${l.i})" style="cursor:pointer">
+        <circle cx="${l.x}" cy="${l.y}" r="19" fill="#00000001" stroke="#3a3f4d" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <line x1="${l.x-7}" y1="${l.y}" x2="${l.x+7}" y2="${l.y}" stroke="#c9a227" stroke-width="2.5"/>
+        <line x1="${l.x}" y1="${l.y-7}" x2="${l.x}" y2="${l.y+7}" stroke="#c9a227" stroke-width="2.5"/>
+      </g>`;
+    }
+  });
+
+  return `<svg viewBox="40 10 620 ${originY + (numRows+1)*tileH/2 + 40}" style="width:100%;height:auto;display:block">${bg}${ground}${content}</svg>`;
+}
+
+function skylineArt() {
+  const bars = [
+    {h:18,c:"#2a3142"},{h:30,c:"#232938"},{h:22,c:"#2a3142"},{h:40,c:"#1e2430"},{h:26,c:"#2a3142"},
+    {h:34,c:"#232938"},{h:20,c:"#2a3142"},{h:28,c:"#1e2430"},{h:16,c:"#2a3142"},{h:36,c:"#232938"},{h:24,c:"#2a3142"}
+  ];
+  let rects = bars.map((b, i) => `<rect x="${i * 40}" y="${44 - b.h}" width="30" height="${b.h}" fill="${b.c}"/>`).join("");
+  let windows = bars.map((b, i) => {
+    let w = "";
+    for (let row = 0; row < Math.floor(b.h/10); row++) {
+      w += `<rect x="${i*40+6}" y="${44-b.h+5+row*10}" width="4" height="4" fill="#c9a22766"/><rect x="${i*40+18}" y="${44-b.h+5+row*10}" width="4" height="4" fill="#c9a22744"/>`;
+    }
+    return w;
+  }).join("");
+  return `<svg viewBox="0 0 440 44" preserveAspectRatio="none" style="width:100%;height:44px;opacity:.85">${rects}${windows}</svg>`;
+}
+
+const ICON_TREND_UP = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#3ea66b" stroke-width="2.5"><polyline points="3,17 9,11 13,15 21,6"/><polyline points="15,6 21,6 21,12"/></svg>`;
+const ICON_TREND_DOWN = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#d9534f" stroke-width="2.5"><polyline points="3,7 9,13 13,9 21,18"/><polyline points="15,18 21,18 21,12"/></svg>`;
+const ICON_PACKAGE = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#8a8676" stroke-width="2"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>`;
+const ICON_LANDMARK = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8a8676" stroke-width="2"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12,2 21,8 3,8"/></svg>`;
+const ICON_CHEVRON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#12161f" stroke-width="3"><polyline points="9,18 15,12 9,6"/></svg>`;
+const ICON_X = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8a8676" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+const ICON_MENU = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e8e6df" stroke-width="2"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>`;
+
+// ================= RENDER =================
+function render() {
+  const root = document.getElementById("root");
+  if (!state) { root.innerHTML = renderNameScreen(); return; }
+
+  const c = computed();
+
+  const ticker = Object.entries(state.market).map(([k, v]) => {
+    const def = defOf(k);
+    const prev = v.hist[v.hist.length - 2] ?? v.price;
+    const up = v.price >= prev;
+    return `<span class="row" style="gap:6px;color:#9a9689;margin-right:28px;flex-shrink:0">${resourceArt(def.icon, 14)} ${def.label}
+      <span style="color:${up ? "#3ea66b" : "#d9534f"}" class="mono">${fmtMoney(Math.round(v.price))}</span>
+      ${up ? ICON_TREND_UP : ICON_TREND_DOWN}</span>`;
+  }).join("");
+
+  const cityView = cityIsoSVG();
+
+  const logHtml = state.log.map(l => `<div style="color:#9a9689"><span style="color:#5a5f6a">S${l.week}·</span> ${l.text}</div>`).join("");
+
+  let tabContent = "";
+  if (state.tab === "mercado") {
+    const rows = k => {
+      const def = defOf(k);
+      const owned = state.inventory[k];
+      return `<div class="market-row">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px">
+          <span class="row" style="gap:8px;font-size:14px">${resourceArt(def.icon, 20)} ${def.label}</span>
+          <span class="mono" style="color:#c9a227;font-size:14px">${fmtMoney(Math.round(state.market[k].price))}</span>
+        </div>
+        <div class="row" style="gap:8px">
+          <span class="row" style="gap:4px;font-size:10px;color:#8a8676">${ICON_PACKAGE} ${owned}</span>
+          <div class="row" style="gap:4px;margin-left:auto">
+            <button class="qty-btn" onclick="setTrade('${k}', tradeAmount('${k}')-10)">−</button>
+            <span class="mono" style="font-size:12px;width:30px;text-align:center">${tradeAmount(k)}</span>
+            <button class="qty-btn" onclick="setTrade('${k}', tradeAmount('${k}')+10)">+</button>
+          </div>
+          <button class="btn" style="background:#2a3a2f;color:#3ea66b;padding:5px 8px;font-size:11px" onclick="doBuy('${k}')">Comprar</button>
+          <button class="btn" style="background:#3a2a2a;color:#d9534f;padding:5px 8px;font-size:11px" onclick="doSell('${k}')">Vender</button>
+        </div>
+      </div>`;
+    };
+    tabContent = `<div style="font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:#5a5f6a;margin-bottom:6px">Matérias-primas</div>
+      ${Object.keys(RESOURCES).map(rows).join("")}
+      <div style="font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:#5a5f6a;margin:12px 0 6px">Produtos ${c.hasLoja ? '<span style="color:#3ea66b">(+8% venda com Loja)</span>' : ""}</div>
+      ${Object.keys(PRODUCTS).map(rows).join("")}`;
+  } else if (state.tab === "relacoes") {
+    tabContent = NPCS.map(n => `<div class="row" style="gap:12px;background:#1e2430;border:1px solid #2a2f3a;border-radius:6px;padding:10px;margin-bottom:10px">
+        ${npcPortrait(n, 44)}
+        <div style="flex:1">
+          <div style="font-size:14px;font-weight:600;color:${n.color}">${n.name}</div>
+          <div style="font-size:10px;color:#8a8676">${n.firm}</div>
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:10px;color:#8a8676">Relação</div>
+          <div class="mono" style="font-size:14px">${state.relations[n.id] > 0 ? "+" : ""}${state.relations[n.id]}</div>
+        </div>
+      </div>`).join("") +
+      (state.ventures.length ? `<div style="font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:#5a5f6a;margin-bottom:6px">Sociedades em curso</div>` +
+        state.ventures.map(v => `<div class="mono" style="font-size:12px;color:#9a9689">${NPCS.find(n => n.id === v.npcId).name}: ${fmtMoney(v.amount)} → semana ${v.dueWeek}</div>`).join("") : "");
+  } else if (state.tab === "desempenho") {
+    tabContent = chartSVG(state.netHist);
+  }
+
+  root.innerHTML = `
+    <div style="min-height:100vh;padding-bottom:24px">
+      <div style="background:linear-gradient(#1a2030,#12161f);padding:12px 16px 0">${skylineArt()}</div>
+      <div style="background:#0c0f16;border-top:1px solid rgba(201,162,39,.3);border-bottom:1px solid rgba(201,162,39,.3);overflow-x:auto;white-space:nowrap;padding:6px 0">
+        <div class="mono" style="display:inline-flex;padding:0 16px;font-size:11px">${ticker}</div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:12px 18px;border-bottom:1px solid #2a2f3a;background:#161b26">
+        <div>
+          <div class="ledger-font" style="font-size:18px;letter-spacing:.02em;color:#c9a227;line-height:1.1">${state.companyName}</div>
+          <div style="font-size:10px;color:#5a5f6a">Ledger & Co. — Livro Mercantil</div>
+        </div>
+        <div class="hud">
+          <div><span style="color:#8a8676">Semana</span> <span class="mono">${state.week}</span></div>
+          <div><span style="color:#8a8676">Caixa</span> <span class="mono" style="color:#3ea66b">${fmtMoney(Math.round(state.cash))}</span></div>
+          <div><span style="color:#8a8676">Patrimônio</span> <span class="mono" style="color:#c9a227">${fmtMoney(Math.round(c.netWorth))}</span></div>
+          ${state.loan > 0 ? `<div><span style="color:#8a8676">Dívida</span> <span class="mono" style="color:#d9534f">${fmtMoney(Math.round(state.loan))}</span></div>` : ""}
+          <div><span style="color:#8a8676">Estoque</span> <span class="mono">${c.invTotal}/${c.capacity}</span></div>
+        </div>
+        <div class="row" style="gap:8px">
+          <button class="icon-btn" onclick="openMenu()">${ICON_MENU}</button>
+          <button class="btn btn-gold row" style="gap:4px" onclick="advanceWeek()">Avançar Semana ${ICON_CHEVRON}</button>
+        </div>
+      </div>
+
+      <div style="padding:16px;display:grid;gap:16px">
+        <div class="panel">
+          <div class="ledger-font" style="color:#c9a227;font-size:13px;letter-spacing:.03em;margin-bottom:10px">TERRENOS DA EMPRESA</div>
+          <div style="background:#161b26;border-radius:8px;overflow:hidden">${cityView}</div>
+          <div style="font-size:10px;color:#5a5f6a;margin-top:6px">Toque num terreno vazio (+) para construir.</div>
+
+          <div class="ledger-font" style="color:#c9a227;font-size:13px;letter-spacing:.03em;margin:18px 0 8px">CRÉDITO</div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;font-size:13px">
+            ${ICON_LANDMARK}
+            <button class="btn btn-ghost" onclick="takeLoan(15000)">Tomar R$15.000</button>
+            <button class="btn btn-ghost" ${state.loan <= 0 ? "disabled" : ""} onclick="payLoan(10000)">Quitar R$10.000</button>
+            <span style="color:#8a8676;font-size:11px">juros 2%/semana</span>
+          </div>
+
+          <div class="ledger-font" style="color:#c9a227;font-size:13px;letter-spacing:.03em;margin:18px 0 8px">LIVRO DE BORDO</div>
+          <div class="mono" style="height:150px;overflow-y:auto;font-size:11px;line-height:1.6">${logHtml}</div>
+        </div>
+
+        <div class="panel" style="display:flex;flex-direction:column">
+          <div class="row" style="gap:8px;margin-bottom:12px">
+            <button class="tab-btn ${state.tab === "mercado" ? "active" : ""}" onclick="setTab('mercado')">Mercado</button>
+            <button class="tab-btn ${state.tab === "relacoes" ? "active" : ""}" onclick="setTab('relacoes')">Relações</button>
+            <button class="tab-btn ${state.tab === "desempenho" ? "active" : ""}" onclick="setTab('desempenho')">Desempenho</button>
+          </div>
+          <div>${tabContent}</div>
+        </div>
+      </div>
+    </div>
+    ${state.buildPicker !== null ? buildPickerModal() : ""}
+    ${state.deal ? dealModal() : ""}
+    ${state.showMenu ? menuModal() : ""}
+  `;
+}
+
+function renderNameScreen() {
+  return `<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:linear-gradient(#1a2030,#12161f)">
+    <div style="width:100%;max-width:360px">
+      ${skylineArt()}
+      <div class="panel" style="margin-top:20px;text-align:center">
+        <div class="ledger-font" style="font-size:24px;color:#c9a227;margin-bottom:4px">Ledger & Co.</div>
+        <div style="font-size:12px;color:#8a8676;margin-bottom:20px">Fundação de uma nova empresa</div>
+        <div style="text-align:left;font-size:12px;color:#9a9689;margin-bottom:6px">Nome da sua empresa</div>
+        <input id="companyNameInput" class="name-input" type="text" placeholder="Ex: Comércio Aurora Ltda." maxlength="30" onkeydown="if(event.key==='Enter') startNewCompany()">
+        <button class="btn btn-gold" style="width:100%;padding:12px" onclick="startNewCompany()">Fundar Empresa</button>
+        <div style="font-size:10px;color:#5a5f6a;margin-top:14px">Você começa com R$ 50.000 em caixa. O progresso é salvo automaticamente neste dispositivo.</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function chartSVG(hist) {
+  if (hist.length < 2) return `<div style="color:#5a5f6a;font-size:12px">Avance algumas semanas para ver o gráfico.</div>`;
+  const w = 320, h = 200, pad = 30;
+  const vals = hist.map(d => d.valor);
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const range = max - min || 1;
+  const pts = hist.map((d, i) => {
+    const x = pad + (i / (hist.length - 1)) * (w - pad * 1.5);
+    const y = h - pad - ((d.valor - min) / range) * (h - pad * 1.6);
+    return [x, y];
+  });
+  const path = pts.map((p, i) => (i === 0 ? "M" : "L") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+  const gridLines = [0, 0.25, 0.5, 0.75, 1].map(f => {
+    const y = h - pad - f * (h - pad * 1.6);
+    return `<line x1="${pad}" y1="${y}" x2="${w - 8}" y2="${y}" stroke="#2a2f3a" stroke-dasharray="3,3"/>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:220px">
+    ${gridLines}
+    <path d="${path}" fill="none" stroke="#c9a227" stroke-width="2.5"/>
+    <text x="${pad}" y="${h - 6}" fill="#5a5f6a" font-size="10">S${hist[0].week}</text>
+    <text x="${w - 34}" y="${h - 6}" fill="#5a5f6a" font-size="10">S${hist[hist.length - 1].week}</text>
+    <text x="2" y="${pad}" fill="#5a5f6a" font-size="10">${fmtMoney(max)}</text>
+    <text x="2" y="${h - pad}" fill="#5a5f6a" font-size="10">${fmtMoney(min)}</text>
+  </svg>`;
+}
+
+function buildPickerModal() {
+  const options = Object.entries(BUILDING_TYPES).map(([k, v]) => {
+    const disabled = state.cash < v.cost;
+    const sub = v.produces ? `Produz ${PRODUCTS[v.produces].label}` : v.capacity ? `+${v.capacity} de capacidade` : `+${Math.round(v.sellBonus * 100)}% no preço de venda`;
+    return `<button class="row" style="justify-content:space-between;gap:10px;background:#1e2430;border:1px solid #2a2f3a;border-radius:6px;padding:10px;width:100%;margin-bottom:8px;text-align:left;${disabled ? "opacity:.3" : ""}" ${disabled ? "disabled" : `onclick="buyLot(${state.buildPicker}, '${k}')"`}>
+      <span class="row" style="gap:10px">${buildingArt(v.art, 36)}<span><div style="font-size:13px">${v.label}</div><div style="font-size:10px;color:#8a8676">${sub}</div></span></span>
+      <span class="mono" style="color:#c9a227;font-size:13px">${fmtMoney(v.cost)}</span>
+    </button>`;
+  }).join("");
+  return `<div class="modal-bg" onclick="closeBuildPicker()">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <div class="ledger-font" style="font-size:15px">Construir no lote ${state.buildPicker + 1}</div>
+        <button onclick="closeBuildPicker()">${ICON_X}</button>
+      </div>
+      ${options}
+    </div>
+  </div>`;
+}
+
+function dealModal() {
+  const deal = state.deal;
+  const npc = NPCS.find(n => n.id === deal.npcId);
+  const buttons = deal.kind === "price_war"
+    ? `<button class="btn btn-ghost" style="flex:1" onclick="resolveDeal('ignorar')">Ignorar</button>
+       <button class="btn btn-gold" style="flex:1" onclick="resolveDeal('reagir')">Reagir baixando preços</button>`
+    : `<button class="btn btn-ghost" style="flex:1" onclick="resolveDeal('recusar')">Recusar</button>
+       <button class="btn" style="flex:1;background:#1e2430;border:1px solid #c9a227;color:#c9a227" onclick="resolveDeal('contrapropor')">Contrapropor</button>
+       <button class="btn btn-gold" style="flex:1" onclick="resolveDeal('aceitar')">Aceitar</button>`;
+  return `<div class="modal-bg" onclick="resolveDeal('recusar')">
+    <div class="modal-box" style="border-color:${npc.color}" onclick="event.stopPropagation()">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <div class="ledger-font" style="font-size:15px">${deal.title}</div>
+        <button onclick="resolveDeal('recusar')">${ICON_X}</button>
+      </div>
+      <div class="row" style="gap:8px;margin-bottom:10px">${npcPortrait(npc, 40)}<span style="font-size:14px;font-weight:600;color:${npc.color}">${npc.name}</span></div>
+      <p style="font-size:13px;color:#c9c7ba;line-height:1.5;margin-bottom:16px">${deal.desc}</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">${buttons}</div>
+      <div style="font-size:10px;color:#5a5f6a;margin-top:12px">Relação atual com ${npc.name}: ${state.relations[deal.npcId]}</div>
+    </div>
+  </div>`;
+}
+
+function menuModal() {
+  if (state.confirmBankruptcy) {
+    return `<div class="modal-bg" onclick="closeMenu()">
+      <div class="modal-box" style="border-color:#b0554a" onclick="event.stopPropagation()">
+        <div class="ledger-font" style="font-size:16px;color:#e08a80;margin-bottom:10px">Declarar Falência?</div>
+        <p style="font-size:13px;color:#c9c7ba;line-height:1.6;margin-bottom:18px">
+          Isso encerra definitivamente <b>${state.companyName}</b>, apaga todo o progresso salvo (caixa, prédios, relações e histórico) e volta para a tela de fundação de uma nova empresa. Essa ação não pode ser desfeita.
+        </p>
+        <div class="row" style="gap:8px">
+          <button class="btn btn-ghost" style="flex:1" onclick="closeMenu()">Cancelar</button>
+          <button class="btn btn-danger" style="flex:1" onclick="confirmBankruptcy()">Declarar Falência</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  return `<div class="modal-bg" onclick="closeMenu()">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="row" style="justify-content:space-between;margin-bottom:14px">
+        <div class="ledger-font" style="font-size:15px">Menu</div>
+        <button onclick="closeMenu()">${ICON_X}</button>
+      </div>
+      <div style="font-size:12px;color:#8a8676;margin-bottom:14px">${state.companyName} · Semana ${state.week}</div>
+      <div style="font-size:12px;color:#3ea66b;margin-bottom:16px">✓ Progresso salvo automaticamente neste dispositivo.</div>
+      <button class="btn btn-danger" style="width:100%;padding:10px" onclick="askBankruptcy()">Declarar Falência (recomeçar)</button>
+    </div>
+  </div>`;
+}
+
+function setTab(t) { state.tab = t; render(); }
+function openBuildPicker(i) { state.buildPicker = i; render(); }
+function closeBuildPicker() { state.buildPicker = null; render(); }
+
+// ================= BOOT =================
+function migrateState(s) {
+  // Preenche automaticamente novos recursos/produtos em saves antigos, sem apagar progresso
+  Object.keys(RESOURCES).forEach(k => { if (!(k in s.inventory)) s.inventory[k] = 0; });
+  Object.keys(PRODUCTS).forEach(k => { if (!(k in s.inventory)) s.inventory[k] = 0; });
+  Object.keys(RESOURCES).forEach(k => { if (!(k in s.market)) s.market[k] = { price: RESOURCES[k].base, hist: [RESOURCES[k].base] }; });
+  Object.keys(PRODUCTS).forEach(k => { if (!(k in s.market)) s.market[k] = { price: PRODUCTS[k].base, hist: [PRODUCTS[k].base] }; });
+  return s;
+}
+
+const savedGame = loadGame();
+if (savedGame) {
+  state = migrateState(savedGame);
+  state.deal = null;
+  state.buildPicker = null;
+  state.showMenu = false;
+  state.confirmBankruptcy = false;
+}
+render();
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("service-worker.js").catch(() => {});
+  });
+}
+</script>
+</body>
+</html>
